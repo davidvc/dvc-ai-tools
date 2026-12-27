@@ -1,11 +1,11 @@
-# agent-config
+# dvc-ai-tools
 
 Canonical personal global agent guidelines (`AGENTS.md`) and authored cross-agent skills, managed via symlinks so every coding agent shares a single source of truth without colliding with third-party installed skills.
 
 ## Layout
 
 ```text
-agent-config/
+dvc-ai-tools/
 ├── AGENTS.md                   # Global working agreements for all agents
 ├── skills/
 │   └── architecture-audit/     # Principal Architect & DDD codebase audit skill
@@ -16,8 +16,8 @@ agent-config/
 ## Setup on Any Machine
 
 ```bash
-git clone git@github.com:davidvc/agent-config.git ~/projects/agent-config
-cd ~/projects/agent-config
+git clone git@github.com:davidvc/dvc-ai-tools.git ~/projects/dvc-ai-tools
+cd ~/projects/dvc-ai-tools
 ./install.sh
 ```
 
