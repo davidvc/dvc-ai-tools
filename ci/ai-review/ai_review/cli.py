@@ -1,4 +1,34 @@
-"""CLI entrypoints for check-changes, prepare, extract-output, publish, and check-open-threads."""
+"""CLI orchestration layer for the reusable 3-stage AI code review workflow.
+
+Why this lives in Python (rather than inline bash inside GitHub Actions YAML):
+- Every gating, diff-hunk validation, deduplication, and thread-resolution rule
+  is unit/acceptance testable locally with pytest (stdlib-only at runtime).
+- Avoids shell/YAML injection hazards when handling untrusted PR payloads,
+  comment text, diffs, and multiline Markdown.
+- Executed from `dvc-ai-tools` via `python3 -I run_cli.py`, so consuming repos
+  only need a thin ~30-line caller YAML workflow and a `REVIEW.md`.
+
+Subcommands mapped to `.github/workflows/ai-code-review.yml`:
+1. `check-changes`      (Job 1: changes, no PR checkout) — enforces fork &
+                        comment authorization and checks whether any changed
+                        PR files fall within `include_paths` / `exclude_paths`.
+2. `prepare`            (Job 2: review, read-only token) — runs the trigger
+                        gate (draft skip, prior review marker, `/review`,
+                        `ai-review` label), reads `REVIEW.md` from trusted
+                        `origin/<default_branch>`, builds the in-scope diff
+                        and prompt, and writes handoff artifacts to `$RUNNER_TEMP`.
+3. `extract-output`     (Job 2: reviewer adapters) — extracts and validates the
+                        structured JSON response into `review-output.json`.
+4. `publish`            (Job 3: publish, write token, zero PR checkout) —
+                        filters scope, deduplicates against open bot threads,
+                        moves off-hunk findings to the summary body, posts one
+                        atomic PR review, resolves allowlisted verified threads,
+                        and enforces `fail_on_open_findings`.
+5. `check-open-threads` (Job 3: publish, skipped-review path) — fails the check
+                        while unresolved bot threads remain if `review` was
+                        skipped (e.g., `synchronize` with `review_on_synchronize: false`)
+                        and `fail_on_open_findings` is enabled.
+"""
 
 from __future__ import annotations
 
