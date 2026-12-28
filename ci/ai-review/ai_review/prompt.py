@@ -175,3 +175,11 @@ def extract_review_json(raw_text: str) -> dict:
         "findings": parsed["findings"],
         "resolved_thread_ids": resolved,
     }
+
+
+def write_extracted_review_json(*, raw_text: str, output_path: Path) -> int:
+    """Extract, validate, and write reviewer JSON output to `output_path`."""
+    extracted = extract_review_json(raw_text)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(extracted, indent=2), encoding="utf-8")
+    return 0

@@ -8,8 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from ai_review.cli import run_check_changes, run_check_open_threads, run_prepare, run_publish
+from ai_review.changes import run_check_changes
+from ai_review.cli import main as cli_main
 from ai_review.config import REVIEW_COMPLETED_MARKER
+from ai_review.delivery import run_check_open_threads, run_publish
+from ai_review.prepare import run_prepare
 
 SAMPLE_DIFF = """\
 diff --git a/backend/app/tax.py b/backend/app/tax.py
@@ -604,4 +607,24 @@ def test_check_changes_uses_github_pr_files_without_local_git_checkout(tmp_path:
     )
     assert code_2 == 0
     assert _read_github_output(output_file_2)["code"] == "true"
+
+
+def test_cli_extract_output_subcommand_writes_validated_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out_file = tmp_path / "review-output.json"
+    monkeypatch.setenv(
+        "REVIEWER_RAW_OUTPUT",
+        '```json\n{"summary": "Looks good.", "findings": [], "resolved_thread_ids": []}\n```',
+    )
+
+    exit_code = cli_main(["extract-output", "--output-file", str(out_file)])
+
+    assert exit_code == 0
+    assert json.loads(out_file.read_text(encoding="utf-8")) == {
+        "summary": "Looks good.",
+        "findings": [],
+        "resolved_thread_ids": [],
+    }
 
