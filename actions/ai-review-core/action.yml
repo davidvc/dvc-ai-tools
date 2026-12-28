@@ -1,0 +1,135 @@
+name: "AI Review Core"
+description: "Deterministic Python orchestration for check-changes, prepare, extract-output, publish, and check-open-threads."
+
+inputs:
+  command:
+    description: "Subcommand to execute: check-changes | prepare | extract-output | publish | check-open-threads"
+    required: true
+  github_token:
+    description: "GitHub token scoped to the calling job's least-privilege permissions"
+    required: true
+  artifacts_dir:
+    description: "Directory for review artifacts (used by prepare and publish)"
+    required: false
+    default: ""
+  include_paths:
+    description: "Newline-separated pathspecs to include"
+    required: false
+    default: ""
+  exclude_paths:
+    description: "Newline-separated pathspecs to exclude"
+    required: false
+    default: ""
+  review_file:
+    description: "Path to review guidelines file read from origin/<default_branch>"
+    required: false
+    default: "REVIEW.md"
+  review_on_synchronize:
+    description: "Whether synchronize events re-run after an earlier completed review"
+    required: false
+    default: "false"
+  resolve_threads:
+    description: "Whether to auto-resolve verified open bot threads"
+    required: false
+    default: "true"
+  fail_on_open_findings:
+    description: "Whether to exit non-zero if unresolved bot threads remain"
+    required: false
+    default: "false"
+  default_branch:
+    description: "Repository default branch"
+    required: false
+    default: ""
+  base_sha:
+    description: "PR base commit SHA or ref"
+    required: false
+    default: ""
+  head_sha:
+    description: "PR head commit SHA"
+    required: false
+    default: ""
+  pr_number:
+    description: "PR number (used by check-open-threads)"
+    required: false
+    default: ""
+
+outputs:
+  code:
+    description: "Whether any in-scope files changed"
+    value: ${{ steps.run.outputs.code }}
+  pr_number:
+    description: "Pull request number"
+    value: ${{ steps.run.outputs.pr_number }}
+  head_ref:
+    description: "Pull request head branch name"
+    value: ${{ steps.run.outputs.head_ref }}
+  head_sha:
+    description: "Pull request head commit SHA"
+    value: ${{ steps.run.outputs.head_sha }}
+  base_sha:
+    description: "Pull request base commit SHA or ref"
+    value: ${{ steps.run.outputs.base_sha }}
+  default_branch:
+    description: "Repository default branch"
+    value: ${{ steps.run.outputs.default_branch }}
+  is_fork:
+    description: "Whether the PR is from a cross-repository fork"
+    value: ${{ steps.run.outputs.is_fork }}
+  is_draft:
+    description: "Whether the PR is currently a draft"
+    value: ${{ steps.run.outputs.is_draft }}
+  should_run:
+    description: "Whether the AI reviewer should run"
+    value: ${{ steps.run.outputs.should_run }}
+  reason:
+    description: "Human-readable gate decision reason"
+    value: ${{ steps.run.outputs.reason }}
+  remove_label:
+    description: "Whether to remove the ai-review label after publishing"
+    value: ${{ steps.run.outputs.remove_label }}
+  is_re_review:
+    description: "Whether this run is a re-review"
+    value: ${{ steps.run.outputs.is_re_review }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run ai-review core
+      id: run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        CMD: ${{ inputs.command }}
+        ARTIFACTS_DIR: ${{ inputs.artifacts_dir }}
+        INPUT_INCLUDE_PATHS: ${{ inputs.include_paths }}
+        INPUT_EXCLUDE_PATHS: ${{ inputs.exclude_paths }}
+        INPUT_REVIEW_FILE: ${{ inputs.review_file }}
+        INPUT_REVIEW_ON_SYNCHRONIZE: ${{ inputs.review_on_synchronize }}
+        INPUT_RESOLVE_THREADS: ${{ inputs.resolve_threads }}
+        INPUT_FAIL_ON_OPEN_FINDINGS: ${{ inputs.fail_on_open_findings }}
+        DEFAULT_BRANCH: ${{ inputs.default_branch }}
+        BASE_SHA: ${{ inputs.base_sha }}
+        HEAD_SHA: ${{ inputs.head_sha }}
+        PR_NUMBER: ${{ inputs.pr_number }}
+        CLI_ENTRY: ${{ github.action_path }}/../../ci/ai-review/run_cli.py
+      run: |
+        set -euo pipefail
+        export PATH="/usr/local/bin:/usr/bin:/bin"
+        case "$CMD" in
+          check-changes)
+            python3 -I "$CLI_ENTRY" check-changes
+            ;;
+          prepare)
+            python3 -I "$CLI_ENTRY" prepare --artifacts-dir "$ARTIFACTS_DIR"
+            ;;
+          publish)
+            python3 -I "$CLI_ENTRY" publish --artifacts-dir "$ARTIFACTS_DIR"
+            ;;
+          check-open-threads)
+            python3 -I "$CLI_ENTRY" check-open-threads --pr-number "$PR_NUMBER"
+            ;;
+          *)
+            echo "Unsupported ai-review-core command: $CMD" >&2
+            exit 2
+            ;;
+        esac

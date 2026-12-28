@@ -1,0 +1,225 @@
+name: Reusable AI Code Review
+
+on:
+  workflow_call:
+    inputs:
+      reviewer_tool:
+        description: "AI reviewer adapter to run: claude or gemini"
+        type: string
+        required: false
+        default: "claude"
+      reviewer_model:
+        description: "Optional model override passed to the selected reviewer adapter"
+        type: string
+        required: false
+        default: ""
+      include_paths:
+        description: "Newline-separated pathspecs to review (empty = all non-excluded files)"
+        type: string
+        required: false
+        default: ""
+      exclude_paths:
+        description: "Newline-separated pathspecs to exclude from triggering and review"
+        type: string
+        required: false
+        default: |
+          docs/**
+          **/*.md
+      review_file:
+        description: "Path to review guidelines file read from origin/<default_branch>"
+        type: string
+        required: false
+        default: "REVIEW.md"
+      review_on_synchronize:
+        description: "If true, re-runs AI review automatically on every push after the initial review"
+        type: boolean
+        required: false
+        default: false
+      fail_on_open_findings:
+        description: "If true, fails the publish check while unresolved AI review threads remain"
+        type: boolean
+        required: false
+        default: false
+      resolve_threads:
+        description: "If true, automatically resolves open bot threads verified as fixed on re-review"
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      claude_oauth_token:
+        description: "Claude Code OAuth token (subscription auth)"
+        required: false
+      anthropic_api_key:
+        description: "Anthropic API key (alternative to claude_oauth_token)"
+        required: false
+      gemini_api_key:
+        description: "Google AI Studio Gemini API key"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Stage 1: Evaluate fork isolation, comment authorization, and in-scope file changes (no PR checkout).
+  changes:
+    name: Check in-scope changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request != null &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       contains(github.event.comment.body, '/review'))
+    outputs:
+      code: ${{ steps.check.outputs.code }}
+      pr_number: ${{ steps.check.outputs.pr_number }}
+      head_ref: ${{ steps.check.outputs.head_ref }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      base_sha: ${{ steps.check.outputs.base_sha }}
+      default_branch: ${{ steps.check.outputs.default_branch }}
+      is_fork: ${{ steps.check.outputs.is_fork }}
+      is_draft: ${{ steps.check.outputs.is_draft }}
+    steps:
+      - name: Evaluate in-scope PR changes
+        id: check
+        uses: davidvc/dvc-ai-tools/actions/ai-review-core@v1
+        with:
+          command: check-changes
+          github_token: ${{ github.token }}
+          include_paths: ${{ inputs.include_paths }}
+          exclude_paths: ${{ inputs.exclude_paths }}
+
+  # Stage 2: Read-only AI review execution — ZERO GitHub write permissions.
+  review:
+    name: AI code review
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' &&
+          needs.changes.outputs.code == 'true' &&
+          needs.changes.outputs.is_fork != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    outputs:
+      review_ran: ${{ steps.prepare.outputs.should_run }}
+      pr_number: ${{ steps.prepare.outputs.pr_number }}
+      is_draft: ${{ steps.prepare.outputs.is_draft }}
+    steps:
+      - name: Validate reviewer_tool input
+        env:
+          REVIEWER_TOOL: ${{ inputs.reviewer_tool }}
+        run: |
+          case "$REVIEWER_TOOL" in
+            claude|gemini) ;;
+            *)
+              echo "::error::Unsupported reviewer_tool '$REVIEWER_TOOL'. Supported values: claude, gemini." >&2
+              exit 2
+              ;;
+          esac
+
+      - name: Checkout PR head (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare review gate, trusted REVIEW.md, diff, and prompt
+        id: prepare
+        uses: davidvc/dvc-ai-tools/actions/ai-review-core@v1
+        with:
+          command: prepare
+          github_token: ${{ github.token }}
+          artifacts_dir: ${{ runner.temp }}/ai-review
+          include_paths: ${{ inputs.include_paths }}
+          exclude_paths: ${{ inputs.exclude_paths }}
+          review_file: ${{ inputs.review_file }}
+          review_on_synchronize: ${{ inputs.review_on_synchronize }}
+          resolve_threads: ${{ inputs.resolve_threads }}
+          fail_on_open_findings: ${{ inputs.fail_on_open_findings }}
+          default_branch: ${{ needs.changes.outputs.default_branch }}
+          base_sha: ${{ needs.changes.outputs.base_sha }}
+          head_sha: ${{ needs.changes.outputs.head_sha }}
+
+      - name: Run AI reviewer (Claude)
+        if: steps.prepare.outputs.should_run == 'true' && inputs.reviewer_tool == 'claude'
+        uses: davidvc/dvc-ai-tools/actions/reviewer-claude@v1
+        with:
+          prompt_file: ${{ runner.temp }}/ai-review/review-prompt.md
+          schema_file: ${{ runner.temp }}/ai-review/review-output.schema.json
+          output_file: ${{ runner.temp }}/ai-review/review-output.json
+          github_token: ${{ github.token }}
+          claude_oauth_token: ${{ secrets.claude_oauth_token }}
+          anthropic_api_key: ${{ secrets.anthropic_api_key }}
+          model: ${{ inputs.reviewer_model }}
+
+      - name: Run AI reviewer (Gemini)
+        if: steps.prepare.outputs.should_run == 'true' && inputs.reviewer_tool == 'gemini'
+        uses: davidvc/dvc-ai-tools/actions/reviewer-gemini@v1
+        with:
+          prompt_file: ${{ runner.temp }}/ai-review/review-prompt.md
+          output_file: ${{ runner.temp }}/ai-review/review-output.json
+          gemini_api_key: ${{ secrets.gemini_api_key }}
+          model: ${{ inputs.reviewer_model }}
+          pr_number: ${{ steps.prepare.outputs.pr_number }}
+
+      - name: Upload structured review output for isolated publisher
+        if: steps.prepare.outputs.should_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-review-output-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ai-review/review-metadata.json
+            ${{ runner.temp }}/ai-review/review-diff.patch
+            ${{ runner.temp }}/ai-review/review-output.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Stage 3: Isolated publish job — ZERO PR code checkout, holds GitHub write permissions.
+  publish:
+    name: Publish AI code review
+    needs: [changes, review]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' &&
+          needs.changes.outputs.code == 'true' &&
+          needs.changes.outputs.is_fork != 'true' &&
+          needs.review.result == 'success' &&
+          (needs.review.outputs.review_ran == 'true' ||
+           (needs.review.outputs.is_draft != 'true' && inputs.fail_on_open_findings)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Download structured review output
+        if: needs.review.outputs.review_ran == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ai-review-output-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ai-review
+
+      - name: Validate and publish atomic PR review
+        if: needs.review.outputs.review_ran == 'true'
+        uses: davidvc/dvc-ai-tools/actions/ai-review-core@v1
+        with:
+          command: publish
+          github_token: ${{ github.token }}
+          artifacts_dir: ${{ runner.temp }}/ai-review
+
+      - name: Verify no unresolved AI review threads remain
+        if: needs.review.outputs.review_ran != 'true' && inputs.fail_on_open_findings
+        uses: davidvc/dvc-ai-tools/actions/ai-review-core@v1
+        with:
+          command: check-open-threads
+          github_token: ${{ github.token }}
+          pr_number: ${{ needs.review.outputs.pr_number }}
+          fail_on_open_findings: ${{ inputs.fail_on_open_findings }}

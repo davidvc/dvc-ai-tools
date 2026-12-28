@@ -49,4 +49,10 @@ for skill_dir in "$REPO_DIR"/skills/*; do
 done
 
 echo ""
+echo "Installing CLI helpers..."
+if [ -f "$REPO_DIR/scripts/init-ai-review.sh" ]; then
+  link_item "$REPO_DIR/scripts/init-ai-review.sh" "$HOME/.local/bin/dvc-ai-review-init"
+fi
+
+echo ""
 echo "Done."

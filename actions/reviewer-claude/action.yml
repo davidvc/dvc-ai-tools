@@ -1,0 +1,95 @@
+name: "AI Reviewer Adapter (Claude Code)"
+description: "Read-only Claude Code reviewer adapter emitting validated review-output.json."
+
+inputs:
+  prompt_file:
+    description: "Path to prepared review prompt markdown file"
+    required: true
+  schema_file:
+    description: "Path to review-output JSON schema file"
+    required: true
+  output_file:
+    description: "Destination path for validated review-output.json"
+    required: true
+  github_token:
+    description: "Read-only GitHub token"
+    required: true
+  claude_oauth_token:
+    description: "Claude Code OAuth token (subscription auth)"
+    required: false
+    default: ""
+  anthropic_api_key:
+    description: "Anthropic API key (alternative to OAuth token)"
+    required: false
+    default: ""
+  model:
+    description: "Optional Claude model override"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Validate credentials and stage prompt/schema
+      id: stage
+      shell: bash
+      env:
+        PROMPT_FILE: ${{ inputs.prompt_file }}
+        SCHEMA_FILE: ${{ inputs.schema_file }}
+        MODEL: ${{ inputs.model }}
+        HAS_OAUTH: ${{ inputs.claude_oauth_token != '' }}
+        HAS_API_KEY: ${{ inputs.anthropic_api_key != '' }}
+      run: |
+        set -euo pipefail
+        if [ "$HAS_OAUTH" != "true" ] && [ "$HAS_API_KEY" != "true" ]; then
+          echo "::error::reviewer_tool=claude requires either claude_oauth_token or anthropic_api_key secret." >&2
+          exit 1
+        fi
+        # Remove any PR-committed .claude directory so untrusted PR hooks/settings cannot run.
+        rm -rf .claude
+
+        python3 -I - <<'PY'
+        import json, os, secrets, shlex
+        from pathlib import Path
+
+        prompt = Path(os.environ["PROMPT_FILE"]).read_text(encoding="utf-8")
+        schema = json.loads(Path(os.environ["SCHEMA_FILE"]).read_text(encoding="utf-8"))
+        compact_schema = json.dumps(schema, separators=(",", ":"))
+
+        args = [
+            "--allowedTools", "Read,Grep,Glob",
+            "--json-schema", compact_schema,
+        ]
+        model = os.environ.get("MODEL", "").strip()
+        if model:
+            args.extend(["--model", model])
+        claude_args = " ".join(shlex.quote(a) for a in args)
+
+        delim = f"EOF_{secrets.token_hex(12)}"
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+            fh.write(f"prompt<<{delim}\n{prompt}\n{delim}\n")
+            fh.write(f"claude_args<<{delim}\n{claude_args}\n{delim}\n")
+        PY
+
+    - name: Run Claude Code reviewer (read-only)
+      id: claude
+      uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+      with:
+        claude_code_oauth_token: ${{ inputs.claude_oauth_token }}
+        anthropic_api_key: ${{ inputs.anthropic_api_key }}
+        github_token: ${{ inputs.github_token }}
+        prompt: ${{ steps.stage.outputs.prompt }}
+        claude_args: ${{ steps.stage.outputs.claude_args }}
+        settings: '{"disableAllHooks": true}'
+        display_report: "false"
+
+    - name: Extract and validate review-output.json
+      shell: bash
+      env:
+        REVIEWER_RAW_OUTPUT: ${{ steps.claude.outputs.structured_output }}
+        OUTPUT_FILE: ${{ inputs.output_file }}
+        CLI_ENTRY: ${{ github.action_path }}/../../ci/ai-review/run_cli.py
+      run: |
+        set -euo pipefail
+        export PATH="/usr/local/bin:/usr/bin:/bin"
+        python3 -I "$CLI_ENTRY" extract-output --output-file "$OUTPUT_FILE"

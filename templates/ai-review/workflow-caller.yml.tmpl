@@ -1,0 +1,26 @@
+name: AI Code Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize, labeled]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: ai-code-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  ai-code-review:
+    uses: davidvc/dvc-ai-tools/.github/workflows/ai-code-review.yml@v1
+    permissions:
+      contents: write        # scoped down inside reusable workflow (review job uses contents:read only)
+      pull-requests: write
+      issues: write
+      id-token: write
+    with:
+      reviewer_tool: __REVIEWER_TOOL__
+__INCLUDE_PATHS_BLOCK____EXCLUDE_PATHS_BLOCK__      review_on_synchronize: __REVIEW_ON_SYNCHRONIZE__
+      fail_on_open_findings: __FAIL_ON_OPEN_FINDINGS__
+    secrets:
+__SECRETS_BLOCK__

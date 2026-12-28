@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Code Review Output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings", "resolved_thread_ids"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Concise top-level summary of the review findings (or confirmation that no issues were found)."
+    },
+    "findings": {
+      "type": "array",
+      "description": "List of concrete, actionable findings to report on in-scope changed files.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "side", "severity", "category", "body"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repository-relative POSIX file path (no leading ./)."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based line number in the file."
+          },
+          "side": {
+            "type": "string",
+            "enum": ["RIGHT", "LEFT"],
+            "description": "Diff side: RIGHT for new/modified lines, LEFT for deleted lines."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium", "low"],
+            "description": "Impact severity of the finding."
+          },
+          "category": {
+            "type": "string",
+            "enum": ["security", "correctness", "design", "testing", "maintainability"],
+            "description": "Primary review category."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Clear, actionable Markdown explanation of the issue and how to fix it."
+          }
+        }
+      }
+    },
+    "resolved_thread_ids": {
+      "type": "array",
+      "description": "GraphQL thread IDs of open bot threads verified in the current code as properly fixed.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

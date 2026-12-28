@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ai-review-engine:
+    name: AI Review Engine Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        working-directory: ci/ai-review
+        run: python3 -m pip install --no-cache-dir -e ".[dev]"
+
+      - name: Run pytest
+        working-directory: ci/ai-review
+        run: pytest -v
+
+      - name: Verify isolated CLI entrypoint
+        working-directory: ci/ai-review
+        run: python3 -I run_cli.py --help
