@@ -170,7 +170,8 @@ dvc-ai-tools/
 │       ├── workflow-caller.yml.tmpl    # Thin caller workflow template
 │       └── REVIEW.md.tmpl              # Generic Security / Correctness / Design starter
 ├── scripts/
-│   └── init-ai-review.sh               # Idempotent installer for any target repo
+│   ├── init-ai-review.sh               # Idempotent installer for any target repo
+│   └── setup-agy-runner.sh             # Self-hosted runner installer/manager for `reviewer_tool: agy`
 └── .github/
     └── workflows/
         ├── ci.yml                      # Runs pytest on ci/ai-review/tests on PRs & pushes
