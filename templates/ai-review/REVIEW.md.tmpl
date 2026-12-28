@@ -1,0 +1,40 @@
+# Code Review Guidelines
+
+Focus every review on **security**, **correctness**, and **design**.
+
+## Scope
+
+- Review only in-scope code and CI workflow changes listed in the prompt.
+- Skip documentation-only files (`docs/**`, `**/*.md`) and out-of-scope directories.
+
+## What to Look For
+
+### 1. Security
+- **Known vulnerabilities and attack vectors:** Flag OWASP Top 10 risks (injection, broken access control, XSS, CSRF, SSRF, unsafe parsing/deserialization, prototype pollution, security misconfiguration), denial-of-service / resource-exhaustion vectors (unbounded inputs, missing rate limits, ReDoS), and CI/supply-chain risks.
+- **PII & sensitive data:** Flag sensitive personal or financial data leaked into logs, telemetry, error messages, or version-controlled fixtures.
+- **Secrets:** Flag hardcoded passwords, API keys, OAuth tokens, private keys, or credentials committed in source files, scripts, or tests.
+
+### 2. Correctness
+- **Functional intent:** Verify the change fulfills the PR's goal without unintended regressions.
+- **Edge cases & invariants:** Check boundary conditions, empty/null/whitespace inputs, off-by-one errors, date/timezone handling, numeric precision, state transitions, and failure paths.
+- **Concurrency & idempotency:** Flag race conditions, partial multi-write failures without transactions, or non-idempotent retries.
+
+### 3. Design & Maintainability
+- **Architecture & accepted ADRs:** Verify changes honor accepted ADRs, port/adapter boundaries, and bounded-context / module boundaries (no cross-module internal imports or cyclic dependencies).
+- **Clean Code, SOLID, and the 10 Building Maintainable Software principles** (applied equally to production and test code):
+  1. Write short, single-responsibility units of code.
+  2. Minimize branching, nesting, and cyclomatic complexity.
+  3. Eliminate copy-paste duplication and cross-view logic drift.
+  4. Keep unit interfaces small and cohesive.
+  5. Keep modules cohesive around one responsibility.
+  6. Couple components loosely through explicit ports/interfaces.
+  7. Keep architecture components balanced (avoid god modules/services).
+  8. Keep the codebase small (no speculative abstractions or dead code).
+  9. Verify behavior with meaningful automated tests at public boundaries.
+  10. Use clear, domain-meaningful names (ubiquitous language).
+
+## How to Report Findings
+
+- Report each concrete, actionable issue with exact file path and line number, clearly explaining the risk/bug and how to fix it.
+- Report only real issues worth fixing — do not leave formatting/style nitpicks or duplicate checks already enforced by linters or type checkers.
+- If there are no real issues, return an empty `findings` array without inventing minor comments.

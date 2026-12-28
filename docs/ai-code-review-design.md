@@ -1,6 +1,6 @@
 # Reusable AI Code Review Design (`dvc-ai-tools`)
 
-**Status:** Proposed  
+**Status:** Phase 1 Implemented  
 **Date:** 2026-12-27  
 **Target initial consumer:** `davidvc/money-manager` (Issue #99)
 
@@ -143,12 +143,16 @@ dvc-ai-tools/
 │       ├── ai_review/
 │       │   ├── __init__.py
 │       │   ├── config.py               # Path scope matching, trusted bot logins, settings
+│       │   ├── events.py               # EventContext parsing & GitHub Actions runner I/O
 │       │   ├── diff.py                 # Unified diff parser (valid line/hunk map)
 │       │   ├── gate.py                 # Event gating & re-review decision logic
-│       │   ├── github_api.py           # REST + GraphQL client via gh CLI
-│       │   ├── prompt.py               # Trusted REVIEW.md loader + prompt/schema builder
-│       │   ├── publisher.py            # Validation, dedupe, atomic PR review, thread resolution
-│       │   └── cli.py                  # Subcommands: check-changes, prepare, publish
+│       │   ├── github_api.py           # REST + GraphQL client ports & gh/git adapters
+│       │   ├── changes.py              # Stage 1 (check-changes) orchestration
+│       │   ├── prepare.py              # Stage 2 (prepare) orchestration
+│       │   ├── prompt.py               # Trusted REVIEW.md prompt builder & JSON extractor
+│       │   ├── publisher.py            # Validation, dedupe, atomic review planning & formatting
+│       │   ├── delivery.py             # Stage 3 (publish & check-open-threads) orchestration
+│       │   └── cli.py                  # Thin argparse/env CLI dispatch shell
 │       ├── schemas/
 │       │   └── review-output.schema.json
 │       └── tests/                      # Acceptance & unit tests (pytest)

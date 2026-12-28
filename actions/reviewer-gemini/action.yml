@@ -1,0 +1,90 @@
+name: "AI Reviewer Adapter (Gemini CLI)"
+description: "Read-only Gemini CLI reviewer adapter emitting validated review-output.json."
+
+inputs:
+  prompt_file:
+    description: "Path to prepared review prompt markdown file"
+    required: true
+  output_file:
+    description: "Destination path for validated review-output.json"
+    required: true
+  gemini_api_key:
+    description: "Google AI Studio Gemini API key"
+    required: false
+    default: ""
+  model:
+    description: "Optional Gemini model override"
+    required: false
+    default: ""
+  pr_number:
+    description: "Pull request number (metadata for Gemini CLI)"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Validate credentials and stage prompt
+      id: stage
+      shell: bash
+      env:
+        PROMPT_FILE: ${{ inputs.prompt_file }}
+        HAS_API_KEY: ${{ inputs.gemini_api_key != '' }}
+      run: |
+        set -euo pipefail
+        if [ "$HAS_API_KEY" != "true" ]; then
+          echo "::error::reviewer_tool=gemini requires the gemini_api_key secret." >&2
+          exit 1
+        fi
+        # Remove any PR-committed .gemini directory so untrusted PR hooks/commands/settings cannot run.
+        rm -rf .gemini
+
+        python3 -I - <<'PY'
+        import os, secrets
+        from pathlib import Path
+
+        prompt = Path(os.environ["PROMPT_FILE"]).read_text(encoding="utf-8")
+        delim = f"EOF_{secrets.token_hex(12)}"
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+            fh.write(f"prompt<<{delim}\n{prompt}\n{delim}\n")
+        PY
+
+    - name: Run Gemini CLI reviewer (read-only)
+      id: gemini
+      uses: google-github-actions/run-gemini-cli@f77273f4c914e4bf38440cf36a0369cb64a37489 # v0.1.22
+      with:
+        gemini_api_key: ${{ inputs.gemini_api_key }}
+        gemini_model: ${{ inputs.model }}
+        github_pr_number: ${{ inputs.pr_number }}
+        prompt: ${{ steps.stage.outputs.prompt }}
+        settings: |-
+          {
+            "model": {
+              "maxSessionTurns": 25
+            },
+            "tools": {
+              "core": [
+                "list_directory",
+                "read_file",
+                "glob",
+                "grep_search"
+              ]
+            },
+            "hooksConfig": {
+              "enabled": false
+            },
+            "skills": {
+              "enabled": false
+            }
+          }
+
+    - name: Extract and validate review-output.json
+      shell: bash
+      env:
+        REVIEWER_RAW_OUTPUT: ${{ steps.gemini.outputs.summary }}
+        OUTPUT_FILE: ${{ inputs.output_file }}
+        CLI_ENTRY: ${{ github.action_path }}/../../ci/ai-review/run_cli.py
+      run: |
+        set -euo pipefail
+        export PATH="/usr/local/bin:/usr/bin:/bin"
+        python3 -I "$CLI_ENTRY" extract-output --output-file "$OUTPUT_FILE"
