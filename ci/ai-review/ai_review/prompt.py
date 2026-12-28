@@ -156,11 +156,36 @@ def _decode_first_json_object(raw_text: str) -> dict | None:
     return None
 
 
+def _unwrap_cli_envelope(parsed: dict) -> dict:
+    """Unwrap structured CLI JSON envelopes (such as `agy --output-format json`)."""
+    if "summary" in parsed or "status" not in parsed:
+        return parsed
+
+    status = str(parsed.get("status", ""))
+    if status != "SUCCESS":
+        error_detail = str(parsed.get("error") or "unknown error").strip()
+        raise ValueError(f"Reviewer CLI failed with status '{status}': {error_detail}")
+
+    structured = parsed.get("structured_output")
+    if isinstance(structured, dict):
+        return structured
+
+    response = parsed.get("response")
+    if isinstance(response, str):
+        unwrapped = _decode_first_json_object(response)
+        if unwrapped is not None:
+            return unwrapped
+
+    raise ValueError("Reviewer CLI envelope did not contain a valid review JSON payload.")
+
+
 def extract_review_json(raw_text: str) -> dict:
     """Extract and validate the top-level review-output JSON object from reviewer output."""
     parsed = _decode_first_json_object(raw_text)
     if parsed is None:
         raise ValueError("Could not extract a valid JSON object from reviewer output.")
+
+    parsed = _unwrap_cli_envelope(parsed)
 
     if not isinstance(parsed.get("summary"), str):
         raise ValueError("Reviewer JSON output must include a string 'summary' field.")

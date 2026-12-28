@@ -114,7 +114,7 @@ runs:
         CLI_ENTRY: ${{ github.action_path }}/../../ci/ai-review/run_cli.py
       run: |
         set -euo pipefail
-        export PATH="/usr/local/bin:/usr/bin:/bin"
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
         case "$CMD" in
           check-changes)
             python3 -I "$CLI_ENTRY" check-changes

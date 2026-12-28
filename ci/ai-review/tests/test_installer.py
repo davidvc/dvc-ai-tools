@@ -69,3 +69,35 @@ def test_installer_scaffolds_caller_workflow_and_review_md_and_refuses_overwrite
     assert "reviewer_tool: claude" in updated_workflow
     assert "claude_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}" in updated_workflow
     assert (target / "REVIEW.md").read_text(encoding="utf-8") == "# Custom Review Rules\n"
+
+
+def test_installer_scaffolds_agy_self_hosted_workflow_without_api_secrets(tmp_path: Path) -> None:
+    target = tmp_path / "agy-repo"
+    target.mkdir()
+
+    result = subprocess.run(
+        [
+            "bash",
+            str(INSTALLER),
+            str(target),
+            "--tool",
+            "agy",
+            "--review-runs-on",
+            '["self-hosted","macOS","agy"]',
+            "--include",
+            "backend/,frontend/",
+            "--fail-on-open-findings",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    workflow = (target / ".github" / "workflows" / "ai-code-review.yml").read_text(encoding="utf-8")
+    active_lines = [line for line in workflow.splitlines() if not line.lstrip().startswith("#")]
+    active_text = "\n".join(active_lines)
+    assert "reviewer_tool: agy" in active_text
+    assert 'review_runs_on: \'["self-hosted","macOS","agy"]\'' in active_text
+    assert "fail_on_open_findings: true" in active_text
+    assert "secrets:" not in active_text

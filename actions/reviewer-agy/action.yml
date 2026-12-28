@@ -1,0 +1,127 @@
+name: "AI Reviewer Adapter (Antigravity CLI)"
+description: "Read-only Antigravity CLI (agy) reviewer adapter emitting validated review-output.json using a pre-authenticated host subscription."
+
+inputs:
+  prompt_file:
+    description: "Path to prepared review prompt markdown file"
+    required: true
+  schema_file:
+    description: "Path to review-output JSON schema file"
+    required: true
+  output_file:
+    description: "Destination path for validated review-output.json"
+    required: true
+  model:
+    description: "Optional Antigravity model slug override (from `agy models`)"
+    required: false
+    default: ""
+  timeout:
+    description: "Maximum print-mode execution time (e.g., 10m)"
+    required: false
+    default: "10m"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Verify agy CLI authentication and strip untrusted PR agent configs
+      shell: bash
+      run: |
+        set -euo pipefail
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+        if ! command -v agy >/dev/null 2>&1; then
+          echo "::error::reviewer_tool=agy requires the Antigravity CLI (agy) installed on the runner host." >&2
+          exit 1
+        fi
+        if ! agy login --status; then
+          echo "::error::agy CLI is not signed in on this runner host. Run 'agy login' on the runner machine." >&2
+          exit 1
+        fi
+
+        # Remove any PR-committed agent directories so untrusted PR hooks, skills, rules, or MCP configs cannot load.
+        rm -rf .gemini .agents .claude
+
+    - name: Run Antigravity CLI reviewer (strict read-only)
+      shell: bash
+      env:
+        PROMPT_FILE: ${{ inputs.prompt_file }}
+        SCHEMA_FILE: ${{ inputs.schema_file }}
+        RAW_OUTPUT_FILE: ${{ runner.temp }}/ai-review/agy-raw-output.json
+        MODEL: ${{ inputs.model }}
+        PRINT_TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        set -euo pipefail
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+        python3 -I - <<'PY'
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        prompt = Path(os.environ["PROMPT_FILE"]).read_text(encoding="utf-8")
+        schema_file = os.environ["SCHEMA_FILE"]
+        raw_output_path = Path(os.environ["RAW_OUTPUT_FILE"])
+        model = os.environ.get("MODEL", "").strip()
+        timeout = os.environ.get("PRINT_TIMEOUT", "10m").strip() or "10m"
+
+        readonly_settings = {
+            "agentMode": "plan",
+            "toolPermission": "request-review",
+            "allowNonWorkspaceAccess": False,
+            "enableTerminalSandbox": True,
+            "disableSlashCommands": True,
+            "permissions": {
+                "deny": [
+                    "command(*)",
+                    "write_file(*)",
+                    "mcp(*)",
+                    "read_url(*)",
+                    "execute_url(*)",
+                    "download_url(*)",
+                ]
+            },
+        }
+
+        cmd = [
+            "agy",
+            "--no-server",
+            "--disable-slash-commands",
+            "--output-format",
+            "json",
+            "--json-schema",
+            schema_file,
+            "--print-timeout",
+            timeout,
+            "--settings",
+            json.dumps(readonly_settings, separators=(",", ":")),
+        ]
+        if model:
+            cmd.extend(["--model", model])
+        cmd.extend(["-p", prompt])
+
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
+        raw_output_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_output_path.write_text(proc.stdout or "", encoding="utf-8")
+
+        if proc.returncode != 0:
+            print(
+                f"::error::agy reviewer exited with code {proc.returncode}.",
+                file=sys.stderr,
+            )
+            if proc.stdout:
+                print(proc.stdout[:2000], file=sys.stderr)
+            sys.exit(proc.returncode)
+        PY
+
+    - name: Extract and validate review-output.json
+      shell: bash
+      env:
+        RAW_OUTPUT_FILE: ${{ runner.temp }}/ai-review/agy-raw-output.json
+        OUTPUT_FILE: ${{ inputs.output_file }}
+        CLI_ENTRY: ${{ github.action_path }}/../../ci/ai-review/run_cli.py
+      run: |
+        set -euo pipefail
+        export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        python3 -I "$CLI_ENTRY" extract-output --input-file "$RAW_OUTPUT_FILE" --output-file "$OUTPUT_FILE"
