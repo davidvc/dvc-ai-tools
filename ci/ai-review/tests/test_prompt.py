@@ -113,3 +113,52 @@ Here is the review:
 
     with pytest.raises(ValueError, match="summary"):
         extract_review_json('{"findings": []}')
+
+
+def test_extract_review_json_unwraps_agy_json_envelope_and_raises_on_error() -> None:
+    agy_structured = """\
+{
+  "conversation_id": "abc-123",
+  "status": "SUCCESS",
+  "response": "{\\"summary\\":\\"ignored\\"}",
+  "structured_output": {
+    "summary": "Found 1 Decimal precision bug.",
+    "findings": [
+      {
+        "path": "backend/app/tax.py",
+        "line": 42,
+        "side": "RIGHT",
+        "severity": "high",
+        "category": "correctness",
+        "body": "Use Decimal instead of float."
+      }
+    ],
+    "resolved_thread_ids": ["PRRT_99"]
+  }
+}
+"""
+    parsed = extract_review_json(agy_structured)
+    assert parsed["summary"] == "Found 1 Decimal precision bug."
+    assert len(parsed["findings"]) == 1
+    assert parsed["resolved_thread_ids"] == ["PRRT_99"]
+
+    agy_response_fallback = """\
+{
+  "conversation_id": "abc-456",
+  "status": "SUCCESS",
+  "response": "{\\"summary\\": \\"No issues found.\\", \\"findings\\": [], \\"resolved_thread_ids\\": []}"
+}
+"""
+    parsed_fallback = extract_review_json(agy_response_fallback)
+    assert parsed_fallback == {"summary": "No issues found.", "findings": [], "resolved_thread_ids": []}
+
+    agy_error = """\
+{
+  "conversation_id": "",
+  "status": "ERROR",
+  "response": "",
+  "error": "authentication required"
+}
+"""
+    with pytest.raises(ValueError, match="authentication required"):
+        extract_review_json(agy_error)

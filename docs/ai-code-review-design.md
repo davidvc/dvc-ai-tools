@@ -106,8 +106,9 @@ Every reviewer tool adapter implements the same minimal contract—no GitHub MCP
 
 | `reviewer_tool` | Composite Action | Underlying Runner | Auth Secret(s) | Tool Permissions |
 | :--- | :--- | :--- | :--- | :--- |
-| `claude` | `actions/reviewer-claude` | `anthropics/claude-code-action` (SHA-pinned) | `claude_oauth_token` (subscription) or `anthropic_api_key` | Read-only repo tools (`Read,Grep,Glob`) + `Write(//.../review-output.json)` (or structured JSON output) |
+| `claude` | `actions/reviewer-claude` | `anthropics/claude-code-action` (SHA-pinned) | `claude_oauth_token` (subscription) or `anthropic_api_key` | Read-only repo tools (`Read,Grep,Glob`) + structured JSON output |
 | `gemini` | `actions/reviewer-gemini` | `google-github-actions/run-gemini-cli` (SHA-pinned) | `gemini_api_key` (AI Studio) or GCP WIF | Read-only repo inspection + structured JSON output written to `review-output.json` |
+| `agy` | `actions/reviewer-agy` | Local `agy` CLI (`--no-server --output-format json --json-schema`) on a self-hosted runner (`review_runs_on`) | Pre-authenticated Antigravity subscription in runner OS keyring (`agy login`) | Strict read-only `--settings` (`allowNonWorkspaceAccess: false`, `permissions.deny` for `command(*)`, `write_file(*)`, `mcp(*)`, `*_url(*)`) + stripped PR `.gemini`/`.agents`/`.claude` dirs |
 
 Adding another tool in the future (e.g., a direct LLM API runner or another CLI agent) requires only adding a new `actions/reviewer-<tool>/action.yml` and one conditional step in `.github/workflows/ai-code-review.yml`.
 
@@ -169,7 +170,8 @@ dvc-ai-tools/
 │       ├── workflow-caller.yml.tmpl    # Thin caller workflow template
 │       └── REVIEW.md.tmpl              # Generic Security / Correctness / Design starter
 ├── scripts/
-│   └── init-ai-review.sh               # Idempotent installer for any target repo
+│   ├── init-ai-review.sh               # Idempotent installer for any target repo
+│   └── setup-agy-runner.sh             # Self-hosted runner installer/manager for `reviewer_tool: agy`
 └── .github/
     └── workflows/
         ├── ci.yml                      # Runs pytest on ci/ai-review/tests on PRs & pushes
@@ -184,8 +186,9 @@ dvc-ai-tools/
 
 | Input | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `reviewer_tool` | `string` | `claude` | Tool adapter to run: `claude` or `gemini`. |
+| `reviewer_tool` | `string` | `claude` | Tool adapter to run: `claude`, `gemini`, or `agy`. |
 | `reviewer_model` | `string` | `""` | Optional model override passed to the selected adapter. |
+| `review_runs_on` | `string` | `ubuntu-latest` | Runner label or JSON array for Stage 2 `review` job (e.g., `'["self-hosted","macOS","agy"]'` for `agy` subscription runs; Stages 1 & 3 stay on `ubuntu-latest`). |
 | `include_paths` | `string` | `""` | Newline-separated git pathspecs to review (empty = all non-excluded files). |
 | `exclude_paths` | `string` | `docs/**\n**/*.md` | Newline-separated git pathspecs to exclude from triggering and review. |
 | `review_file` | `string` | `REVIEW.md` | Path to review guidelines file read from `origin/<default_branch>`. |

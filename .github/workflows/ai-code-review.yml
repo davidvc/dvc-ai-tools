@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       reviewer_tool:
-        description: "AI reviewer adapter to run: claude or gemini"
+        description: "AI reviewer adapter to run: claude, gemini, or agy"
         type: string
         required: false
         default: "claude"
@@ -13,6 +13,11 @@ on:
         type: string
         required: false
         default: ""
+      review_runs_on:
+        description: 'Runner label or JSON array for Stage 2 review job (e.g., "ubuntu-latest" or ''["self-hosted","macOS","agy"]'')'
+        type: string
+        required: false
+        default: "ubuntu-latest"
       include_paths:
         description: "Newline-separated pathspecs to review (empty = all non-excluded files)"
         type: string
@@ -100,7 +105,7 @@ jobs:
       ${{ !cancelled() && needs.changes.result == 'success' &&
           needs.changes.outputs.code == 'true' &&
           needs.changes.outputs.is_fork != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ startsWith(inputs.review_runs_on, '[') && fromJSON(inputs.review_runs_on) || inputs.review_runs_on }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -117,9 +122,9 @@ jobs:
           REVIEWER_TOOL: ${{ inputs.reviewer_tool }}
         run: |
           case "$REVIEWER_TOOL" in
-            claude|gemini) ;;
+            claude|gemini|agy) ;;
             *)
-              echo "::error::Unsupported reviewer_tool '$REVIEWER_TOOL'. Supported values: claude, gemini." >&2
+              echo "::error::Unsupported reviewer_tool '$REVIEWER_TOOL'. Supported values: claude, gemini, agy." >&2
               exit 2
               ;;
           esac
@@ -169,6 +174,15 @@ jobs:
           gemini_api_key: ${{ secrets.gemini_api_key }}
           model: ${{ inputs.reviewer_model }}
           pr_number: ${{ steps.prepare.outputs.pr_number }}
+
+      - name: Run AI reviewer (Antigravity CLI)
+        if: steps.prepare.outputs.should_run == 'true' && inputs.reviewer_tool == 'agy'
+        uses: davidvc/dvc-ai-tools/actions/reviewer-agy@v1
+        with:
+          prompt_file: ${{ runner.temp }}/ai-review/review-prompt.md
+          schema_file: ${{ runner.temp }}/ai-review/review-output.schema.json
+          output_file: ${{ runner.temp }}/ai-review/review-output.json
+          model: ${{ inputs.reviewer_model }}
 
       - name: Upload structured review output for isolated publisher
         if: steps.prepare.outputs.should_run == 'true'

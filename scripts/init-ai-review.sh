@@ -7,6 +7,7 @@ TEMPLATE_DIR="$REPO_ROOT/templates/ai-review"
 
 TARGET_DIR="."
 TOOL="claude"
+REVIEW_RUNS_ON=""
 INCLUDE_PATHS=""
 EXCLUDE_PATHS="docs/**,**/*.md"
 FAIL_ON_OPEN_FINDINGS="false"
@@ -22,7 +23,8 @@ Scaffold the reusable AI code review caller workflow and starter REVIEW.md
 into a target repository.
 
 Options:
-  --tool <claude|gemini>       Reviewer tool adapter (default: claude)
+  --tool <claude|gemini|agy>   Reviewer tool adapter (default: claude)
+  --review-runs-on <runner>    Runner label or JSON array for review job (e.g. '["self-hosted","macOS","agy"]')
   --include <paths>            Comma-separated include pathspecs (default: all)
   --exclude <paths>            Comma-separated exclude pathspecs (default: docs/**,**/*.md)
   --fail-on-open-findings      Fail PR check while unresolved bot threads remain
@@ -38,6 +40,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --tool)
       TOOL="${2:?--tool requires a value}"
+      shift 2
+      ;;
+    --review-runs-on)
+      REVIEW_RUNS_ON="${2:?--review-runs-on requires a value}"
       shift 2
       ;;
     --include)
@@ -88,12 +94,16 @@ while [ $# -gt 0 ]; do
 done
 
 case "$TOOL" in
-  claude|gemini) ;;
+  claude|gemini|agy) ;;
   *)
-    echo "Unsupported --tool '$TOOL'. Expected 'claude' or 'gemini'." >&2
+    echo "Unsupported --tool '$TOOL'. Expected 'claude', 'gemini', or 'agy'." >&2
     exit 2
     ;;
 esac
+
+if [ "$TOOL" = "agy" ] && [ -z "$REVIEW_RUNS_ON" ]; then
+  REVIEW_RUNS_ON='["self-hosted","macOS","agy"]'
+fi
 
 if [ ! -d "$TARGET_DIR" ]; then
   echo "Target directory does not exist: $TARGET_DIR" >&2
@@ -112,17 +122,18 @@ fi
 mkdir -p "$(dirname "$WORKFLOW_PATH")"
 
 python3 - "$TEMPLATE_DIR/workflow-caller.yml.tmpl" "$WORKFLOW_PATH" \
-  "$TOOL" "$INCLUDE_PATHS" "$EXCLUDE_PATHS" "$FAIL_ON_OPEN_FINDINGS" "$REVIEW_ON_SYNCHRONIZE" <<'PY'
+  "$TOOL" "$REVIEW_RUNS_ON" "$INCLUDE_PATHS" "$EXCLUDE_PATHS" "$FAIL_ON_OPEN_FINDINGS" "$REVIEW_ON_SYNCHRONIZE" <<'PY'
 import sys
 from pathlib import Path
 
 tmpl_path = Path(sys.argv[1])
 out_path = Path(sys.argv[2])
 tool = sys.argv[3]
-include_raw = sys.argv[4]
-exclude_raw = sys.argv[5]
-fail_on_open = sys.argv[6]
-review_on_sync = sys.argv[7]
+review_runs_on = sys.argv[4].strip()
+include_raw = sys.argv[5]
+exclude_raw = sys.argv[6]
+fail_on_open = sys.argv[7]
+review_on_sync = sys.argv[8]
 
 def parse_items(raw: str) -> list[str]:
     items: list[str] = []
@@ -141,13 +152,28 @@ def render_block(key: str, items: list[str]) -> str:
         lines.append(f"        {item}")
     return "\n".join(lines) + "\n"
 
-if tool == "gemini":
-    secrets_block = (
+if review_runs_on:
+    quoted_runner = review_runs_on.replace("'", "''")
+    runs_on_block = f"      review_runs_on: '{quoted_runner}'\n"
+else:
+    runs_on_block = ""
+
+if tool == "agy":
+    secrets_section = (
+        "    # agy uses the pre-authenticated Antigravity subscription on the self-hosted runner.\n"
+        "    # secrets:\n"
+        "    #   claude_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n"
+        "    #   gemini_api_key: ${{ secrets.GEMINI_API_KEY }}"
+    )
+elif tool == "gemini":
+    secrets_section = (
+        "    secrets:\n"
         "      gemini_api_key: ${{ secrets.GEMINI_API_KEY }}\n"
         "      # claude_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"
     )
 else:
-    secrets_block = (
+    secrets_section = (
+        "    secrets:\n"
         "      claude_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n"
         "      # anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n"
         "      # gemini_api_key: ${{ secrets.GEMINI_API_KEY }}"
@@ -156,11 +182,12 @@ else:
 content = tmpl_path.read_text(encoding="utf-8")
 content = (
     content.replace("__REVIEWER_TOOL__", tool)
+    .replace("__REVIEW_RUNS_ON_BLOCK__", runs_on_block)
     .replace("__INCLUDE_PATHS_BLOCK__", render_block("include_paths", parse_items(include_raw)))
     .replace("__EXCLUDE_PATHS_BLOCK__", render_block("exclude_paths", parse_items(exclude_raw)))
     .replace("__REVIEW_ON_SYNCHRONIZE__", review_on_sync)
     .replace("__FAIL_ON_OPEN_FINDINGS__", fail_on_open)
-    .replace("__SECRETS_BLOCK__", secrets_block)
+    .replace("__SECRETS_SECTION__", secrets_section)
 )
 out_path.write_text(content, encoding="utf-8")
 PY
@@ -190,7 +217,9 @@ if [ "$SETUP_GITHUB" = "true" ]; then
     --force
 
   SECRETS="$(gh secret list --repo "$REPO_SLUG" --json name -q '.[].name' || true)"
-  if [ "$TOOL" = "gemini" ]; then
+  if [ "$TOOL" = "agy" ]; then
+    echo "Tool 'agy' uses the pre-authenticated Antigravity CLI session on the self-hosted runner ($REVIEW_RUNS_ON); no API secret required."
+  elif [ "$TOOL" = "gemini" ]; then
     if ! printf '%s\n' "$SECRETS" | grep -qx "GEMINI_API_KEY"; then
       echo ""
       echo "Missing required secret GEMINI_API_KEY on $REPO_SLUG. Set it with:"
