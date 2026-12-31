@@ -54,6 +54,8 @@ runs:
 
         prompt = Path(os.environ["PROMPT_FILE"]).read_text(encoding="utf-8")
         schema = json.loads(Path(os.environ["SCHEMA_FILE"]).read_text(encoding="utf-8"))
+        # Strip $schema meta-URI so Claude Code's AJV validator never fails on meta-schema lookup.
+        schema.pop("$schema", None)
         compact_schema = json.dumps(schema, separators=(",", ":"))
 
         args = [
