@@ -162,3 +162,14 @@ def test_extract_review_json_unwraps_agy_json_envelope_and_raises_on_error() -> 
 """
     with pytest.raises(ValueError, match="authentication required"):
         extract_review_json(agy_error)
+
+
+def test_review_schema_uses_draft07_for_claude_cli_compatibility() -> None:
+    """Given the bundled review-output schema, it must declare draft-07 (not 2020-12)
+    so Claude Code's AJV validator accepts `--json-schema` without unknown meta-schema errors.
+    """
+    schema = load_review_schema()
+
+    assert schema.get("$schema") == "http://json-schema.org/draft-07/schema#"
+    assert schema["type"] == "object"
+    assert set(schema["required"]) == {"summary", "findings", "resolved_thread_ids"}
