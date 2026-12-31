@@ -14,7 +14,7 @@ jobs:
   ai-code-review:
     uses: davidvc/dvc-ai-tools/.github/workflows/ai-code-review.yml@v1
     permissions:
-      contents: read
+      contents: write # required by GitHub GraphQL resolveReviewThread in Stage 3 publish (Stage 2 review uses contents: read)
       pull-requests: write
       issues: write
       id-token: write # required by anthropics/claude-code-action OIDC
