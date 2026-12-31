@@ -14,10 +14,10 @@ jobs:
   ai-code-review:
     uses: davidvc/dvc-ai-tools/.github/workflows/ai-code-review.yml@v1
     permissions:
-      contents: write        # scoped down inside reusable workflow (review job uses contents:read only)
+      contents: read
       pull-requests: write
       issues: write
-      id-token: write
+      id-token: write # required by anthropics/claude-code-action OIDC
     with:
       reviewer_tool: __REVIEWER_TOOL__
 __REVIEW_RUNS_ON_BLOCK____INCLUDE_PATHS_BLOCK____EXCLUDE_PATHS_BLOCK__      review_on_synchronize: __REVIEW_ON_SYNCHRONIZE__

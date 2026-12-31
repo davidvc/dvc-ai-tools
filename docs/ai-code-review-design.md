@@ -62,7 +62,7 @@ Caller Repo (.github/workflows/ai-code-review.yml + REVIEW.md)
   │        Contract: read-only repo access → writes `$RUNNER_TEMP/review-output.json`
   │     3. Uploads `review-output.json` + metadata artifact for Job 3
   │
-  └── Job 3: publish  (contents: write, pull-requests: write, issues: write)
+  └── Job 3: publish  (contents: read, pull-requests: write, issues: write)
         • Checks out ZERO PR code (isolated from untrusted PR code)
         • Validates `review-output.json`:
            - Drops findings outside configured include/exclude scope
@@ -117,7 +117,7 @@ Adding another tool in the future (e.g., a direct LLM API runner or another CLI 
 ## 5. Security Invariants
 
 1. **Fork isolation:** Never run on cross-repository fork PRs (`!github.event.pull_request.head.repo.fork`; for `issue_comment`, verify `!isCrossRepository` and `author_association in {OWNER, MEMBER, COLLABORATOR}`).
-2. **Least-privilege job split:** `review` has `contents: read` only (plus `id-token: write` if OIDC is used) and never receives write-capable GitHub permissions. `publish` holds `contents: write`, `pull-requests: write`, `issues: write`, and never checks out PR code.
+2. **Least-privilege job split:** `review` has `contents: read` only (plus `id-token: write` if OIDC is used) and never receives write-capable GitHub permissions. `publish` holds `contents: read`, `pull-requests: write`, `issues: write`, and never checks out PR code.
 3. **Tamper-resistant rules and engine:**
    - Python gating, validation, and publishing scripts execute from `davidvc/dvc-ai-tools` (`${{ github.action_path }}`), outside the PR workspace.
    - `REVIEW.md` is always read from `origin/<default_branch>` via `git show`, never from the PR head.
@@ -223,10 +223,10 @@ jobs:
   ai-code-review:
     uses: davidvc/dvc-ai-tools/.github/workflows/ai-code-review.yml@v1
     permissions:
-      contents: write        # scoped down inside reusable workflow (review job uses contents:read only)
+      contents: read
       pull-requests: write
       issues: write
-      id-token: write
+      id-token: write # required by anthropics/claude-code-action OIDC
     with:
       reviewer_tool: claude  # switch to `gemini` in 1 line
       include_paths: |

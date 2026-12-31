@@ -39,6 +39,10 @@ def test_installer_scaffolds_caller_workflow_and_review_md_and_refuses_overwrite
     review_md = (target / "REVIEW.md").read_text(encoding="utf-8")
 
     assert "uses: davidvc/dvc-ai-tools/.github/workflows/ai-code-review.yml@v1" in workflow
+    assert "contents: read" in workflow
+    assert "contents: write" not in workflow
+    reusable_workflow = (REPO_ROOT / ".github" / "workflows" / "ai-code-review.yml").read_text(encoding="utf-8")
+    assert "contents: write" not in reusable_workflow
     assert "reviewer_tool: gemini" in workflow
     assert "backend/" in workflow
     assert "frontend/" in workflow
